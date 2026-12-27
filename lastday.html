@@ -2,61 +2,63 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="X-UA-Compatible" content="ie=edge">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/css/bootstrap.min.css">
-  <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.4.1/jquery.min.js"></script>
-  <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
-  <title>24 hours Earthquake Tracker</title>
-
-<style>
-  .header {
-  padding: 60px;
-  text-align: center;
-  background: #3c3c3c;
-  color: white;
-  font-size: 30px;
-    Set-Cookie: key=value; SameSite=Strict, Secure
-}
-  .sticky {
-  position: fixed;
-  top: 0;
-    width: 100% 
-  }
-  </style>
-  <!-- Leaflet CSS -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.0.0-rc.3/dist/leaflet.css" />
-
-  <!-- Our CSS -->
-  <link rel="stylesheet" type="text/css" href="static/css/style.css">
+  <meta name="theme-color" content="#142739">
+  <meta name="description" content="All reported earthquakes over the past 24 hours. Explore an interactive map of earthquake activity from USGS.">
+  <title>24-hour earthquakes | EQ Tracker</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.6.0/dist/leaflet.css" integrity="sha512-xwE/Az9zrjBIphAcBb3F6JVqxf46+CDLwfLMHloNu6KEQCAWi6HcDUbeOfBIptF7tcCzusKFjFw2yuvEpDL9wQ==" crossorigin="">
+  <link rel="stylesheet" href="static/css/style.css?v=20261227-design">
 </head>
-<body>
-    <div class="header">
-  <h1>24 hours Earthquake Tracker, Real time data.</h1>
-  <p>Data Science Consultants, LLC 
-    <b><br>
-      573.355.0173</br>
-    <br>data.science.llc@gmail.com</br></p>
-  <a href="https://www.patreon.com/bePatron?u=30606076" data-patreon-widget-type="become-patron-button">Become a Patron!</a><script async src="https://c6.patreon.com/becomePatronButton.bundle.js"></script>
-</div>
-<div class="dropup">
-  <button class="btn btn-primary dropdown-toggle" type="button" data-toggle="dropdown">Menu
-  <span class="caret"></span></button>
-  <ul class="dropdown-menu">
-    <li><a href="index.html">Home</a></li>
-    <li><a href="last_hour.html">Last hour</a></li>
-    <li><a href="lastmonth.html">Last Month Significant Quakes</a></li>
-  </ul>
-</div>
-  <!-- The div that holds our map -->
-  <div id="map"></div>
+<body data-feed="all_day">
+  <a class="skip-link" href="#main">Skip to earthquake map</a>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="brand" href="index.html?v=20261227-design" aria-label="EQ Tracker home">
+        <span class="brand-mark" aria-hidden="true">EQ<span></span></span>
+        <span class="brand-name"><strong>EQ Tracker</strong><span>Jennis Vicente Group LLC</span></span>
+      </a>
+      <div class="brand-contact"><a href="tel:+14803822863" aria-label="Call Jennis Vicente Group LLC at 480 382 2863">480.382.2863</a></div>
+    </div>
+  </header>
 
-  <!-- Leaflet JavaScript -->
-  <script src="https://unpkg.com/leaflet@1.0.0-rc.3/dist/leaflet.js"></script>
-  <!-- D3 JavaScript -->
-  <script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/d3/4.2.3/d3.min.js"></script>
-  <!-- Our JavaScript -->
-  <script type="text/javascript" src="static/js/oneday_all_improved.js?v=20261227-fix"></script>
+  <main class="dashboard" id="main">
+    <div class="page-heading">
+      <div>
+        <h1>Global earthquake activity</h1>
+        <p>All reported earthquakes over the past 24 hours.</p>
+      </div>
+      <div id="feed-status" class="feed-status" role="status" data-state="loading"><span class="status-dot" aria-hidden="true"></span><span id="feed-status-text">Connecting to USGS…</span></div>
+    </div>
+
+    <section class="stats" aria-label="Earthquake summary">
+      <div class="stat"><span class="stat-label">Reported events</span><span id="event-count" class="stat-value">—</span><span class="stat-note">Past 24 hours</span></div>
+      <div class="stat"><span class="stat-label">Largest magnitude</span><span id="largest-mag" class="stat-value">—</span><span id="largest-place" class="stat-note">Awaiting data</span></div>
+      <div class="stat updated-stat"><span class="stat-label">USGS feed generated</span><span id="feed-updated" class="stat-value stat-date">—</span><span class="stat-note">Local time</span></div>
+    </section>
+
+    <section class="map-panel" aria-label="Interactive earthquake map">
+      <div class="map-toolbar">
+        <nav class="time-range" aria-label="Earthquake time range">
+          <a href="last_hour.html?v=20261227-design">Past hour</a>
+          <a href="lastday.html?v=20261227-design" aria-current="page">Past 24 hours</a>
+          <a href="index.html?v=20261227-design">Past 7 days</a>
+          <a href="lastmonth.html?v=20261227-design">30-day significant</a>
+        </nav>
+        <button class="refresh-button" type="button" id="refresh-feed"><span aria-hidden="true">↻</span> Refresh</button>
+      </div>
+      <div id="map" role="region" aria-label="24-hour earthquakes interactive world map"></div>
+      <div class="map-caption">
+        <span>Click an earthquake marker for details. Marker size represents magnitude.</span>
+        <a href="https://earthquake.usgs.gov/earthquakes/feed/" target="_blank" rel="noopener noreferrer">Data source: USGS</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div><strong>Jennis Vicente Group LLC</strong><span>EQ Tracker is for informational use, not an earthquake early-warning service.</span></div>
+    <div class="footer-links"><a href="tel:+14803822863">480.382.2863</a><a href="mailto:data.science.llc@gmail.com">data.science.llc@gmail.com</a><a href="https://www.patreon.com/bePatron?u=30606076" target="_blank" rel="noopener noreferrer">Support EQ Tracker</a></div>
+  </footer>
+  <script src="https://unpkg.com/leaflet@1.6.0/dist/leaflet.js" integrity="sha512-gZwIG9x3wUXg2hdXF6+rVkLF/0Vi9U8D2Ntg4Ga5I5BZpVkVxlJWbSQtXPSiUTtC0TjtGOmxa1AJPuV0CPthew==" crossorigin=""></script>
+  <script src="static/js/dashboard-map.js?v=20261227-design"></script>
 </body>
 </html>
