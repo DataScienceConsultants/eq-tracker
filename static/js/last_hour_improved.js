@@ -101,7 +101,8 @@ function createPopupContent(properties) {
   
   // Magnitude
   const magnitude = document.createElement('p');
-  magnitude.textContent = `Magnitude: ${parseFloat(properties.mag).toFixed(2)}`;\n  container.appendChild(magnitude);
+  magnitude.textContent = `Magnitude: ${parseFloat(properties.mag).toFixed(2)}`;
+  container.appendChild(magnitude);
   
   return container;
 }
@@ -167,4 +168,345 @@ function getUserLocation() {
         locButton.disabled = false;
       }
 
-      console.log(`User location: ${lat}, ${lng} (±${accuracy}m)`);\n    },\n    function(error) {\n      console.error('Error getting user location:', error);\n      let errorMessage = 'Unable to get your location.';\n      \n      if (error.code === error.PERMISSION_DENIED) {\n        errorMessage = 'Location permission denied. Please enable location access in your browser settings.';\n      } else if (error.code === error.POSITION_UNAVAILABLE) {\n        errorMessage = 'Location information is unavailable.';\n      } else if (error.code === error.TIMEOUT) {\n        errorMessage = 'Location request timed out.';\n      }\n      \n      alert(errorMessage);\n\n      if (locButton) {\n        locButton.textContent = '📍 My Location';\n        locButton.disabled = false;\n      }\n    },\n    options\n  );\n}\n\n/**\n * Add user location marker to map with accuracy circle\n * @param {number} lat - Latitude\n * @param {number} lng - Longitude\n * @param {number} accuracy - Accuracy in meters\n */\nfunction addUserMarker(lat, lng, accuracy) {\n  if (!globalMap) return;\n\n  if (userMarker) {\n    globalMap.removeLayer(userMarker);\n  }\n  if (accuracyCircle) {\n    globalMap.removeLayer(accuracyCircle);\n  }\n\n  accuracyCircle = L.circle([lat, lng], {\n    radius: accuracy,\n    fillColor: '#4285F4',\n    fillOpacity: 0.1,\n    color: '#4285F4',\n    weight: 2,\n    dashArray: '5, 5'\n  }).addTo(globalMap);\n\n  userMarker = L.circleMarker([lat, lng], {\n    radius: 8,\n    fillColor: '#4285F4',\n    fillOpacity: 1,\n    color: '#fff',\n    weight: 2\n  }).bindPopup(createUserLocationPopup(accuracy))\n    .addTo(globalMap)\n    .openPopup();\n}\n\n/**\n * Auto-locate user on map initialization\n */\nfunction autoLocateUser() {\n  if (!navigator.geolocation) {\n    console.log('Geolocation not supported');\n    return;\n  }\n\n  const options = {\n    enableHighAccuracy: false,\n    timeout: 5000,\n    maximumAge: 0\n  };\n\n  navigator.geolocation.getCurrentPosition(\n    function(position) {\n      const lat = position.coords.latitude;\n      const lng = position.coords.longitude;\n      const accuracy = position.coords.accuracy;\n\n      addUserMarker(lat, lng, accuracy);\n\n      if (globalMap) {\n        globalMap.setView([lat, lng], 10);\n      }\n\n      console.log(`Auto-located user at: ${lat}, ${lng} (±${accuracy}m)`);\n    },\n    function(error) {\n      console.log('Auto-locate failed:', error);\n    },\n    options\n  );\n}\n\n// ==================== TILE LAYER DEFINITIONS ====================\n\n/**\n * Create tile layers for different map styles\n * Uses free OpenStreetMap tiles (no API key required, commercial use allowed)\n */\nfunction createTileLayers() {\n  const lightmap = L.tileLayer(\n    \"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png\",\n    {\n      attribution: '© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors',\n      maxZoom: MAX_ZOOM,\n      id: \"osm.light\"\n    }\n  );\n\n  const satelliteMap = L.tileLayer(\n    \"https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}\",\n    {\n      attribution: '© USGS',\n      maxZoom: MAX_ZOOM,\n      id: \"usgs.imagery\"\n    }\n  );\n\n  const topoMap = L.tileLayer(\n    \"https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png\",\n    {\n      attribution: '© <a href=\"https://opentopomap.org\">OpenTopoMap</a>',\n      maxZoom: MAX_ZOOM,\n      id: \"otp.topo\"\n    }\n  );\n\n  return { lightmap, satelliteMap, topoMap };\n}\n\n// ==================== EARTHQUAKE DATA PROCESSING ====================\n\n/**\n * Process earthquake GeoJSON features and create map layers\n * @param {array} earthquakeData - Array of earthquake features from GeoJSON\n * @returns {L.FeatureGroup} Leaflet feature group with earthquake markers\n */\nfunction createFeatures(earthquakeData) {\n  if (!earthquakeData || !Array.isArray(earthquakeData)) {\n    console.error('Invalid earthquake data received');\n    return L.featureGroup([]);\n  }\n\n  const earthquakes = L.geoJSON(earthquakeData, {\n    onEachFeature: function(feature, layer) {\n      if (feature.properties) {\n        const popupContent = createPopupContent(feature.properties);\n        layer.bindPopup(popupContent);\n      }\n    },\n    pointToLayer: function(feature, latlng) {\n      const magnitude = parseFloat(feature.properties?.mag) || 0;\n      \n      return L.circle(latlng, {\n        radius: markerSize(magnitude),\n        fillColor: markerColor(magnitude),\n        fillOpacity: 0.8,\n        color: \"#000\",\n        weight: 0.5,\n        stroke: true\n      });\n    }\n  });\n\n  return earthquakes;\n}\n\n/**\n * Fetch earthquake data from USGS API\n * @returns {Promise<object>} GeoJSON data\n */\nfunction fetchEarthquakeData() {\n  return fetch(USGS_DATA_URL)\n    .then(response => {\n      if (!response.ok) {\n        throw new Error(`HTTP error! status: ${response.status}`);\n      }\n      return response.json();\n    })\n    .catch(error => {\n      console.error('Error fetching earthquake data:', error);\n      return { features: [] };\n    });\n}\n\n// ==================== MAP INITIALIZATION ====================\n\n/**\n * Create and configure the interactive map\n * @param {L.FeatureGroup} earthquakes - Earthquake feature group\n * @param {object} tileLayers - Object containing tile layer definitions\n */\nfunction createMap(earthquakes, tileLayers) {\n  const baseMaps = {\n    \"Street Map\": tileLayers.lightmap,\n    \"Satellite\": tileLayers.satelliteMap,\n    \"Topographic\": tileLayers.topoMap\n  };\n\n  const overlayMaps = {\n    \"Earthquakes\": earthquakes\n  };\n\n  const myMap = L.map(\"map\", {\n    center: [20, 0],\n    zoom: 2,\n    layers: [tileLayers.lightmap, earthquakes]\n  });\n\n  globalMap = myMap;\n\n  L.control.layers(baseMaps, overlayMaps, {\n    collapsed: false\n  }).addTo(myMap);\n\n  createLegend(myMap);\n  createGeolocationControl(myMap);\n\n  return myMap;\n}\n\n/**\n * Create custom geolocation control button\n * @param {L.Map} map - Leaflet map instance\n */\nfunction createGeolocationControl(map) {\n  const control = L.Control.extend({\n    options: {\n      position: 'topleft'\n    },\n    onAdd: function() {\n      const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');\n      const button = L.DomUtil.create('a', 'leaflet-control-locate', container);\n      button.id = 'locate-btn';\n      button.href = '#';\n      button.title = 'Find my location';\n      button.textContent = '📍 My Location';\n      button.style.padding = '5px 10px';\n      button.style.fontSize = '14px';\n      button.style.textDecoration = 'none';\n      button.style.color = '#333';\n      button.style.backgroundColor = '#fff';\n      button.style.borderBottom = '1px solid #ccc';\n      button.style.cursor = 'pointer';\n      button.style.display = 'block';\n\n      L.DomEvent.on(button, 'click', function(e) {\n        L.DomEvent.preventDefault(e);\n        getUserLocation();\n      });\n\n      return container;\n    }\n  });\n\n  new control().addTo(map);\n}\n\n/**\n * Create and add a legend to the map showing magnitude scale\n * @param {L.Map} map - Leaflet map instance\n */\nfunction createLegend(map) {\n  const legend = L.control({ position: 'bottomright' });\n\n  legend.onAdd = function() {\n    const div = L.DomUtil.create('div', 'info legend');\n    const magnitudes = [0, 1, 2, 3, 4, 5];\n\n    const title = document.createElement('p');\n    title.style.margin = '0 0 10px 0';\n    title.style.fontWeight = 'bold';\n    title.textContent = 'Magnitude';\n    div.appendChild(title);\n\n    for (let i = 0; i < magnitudes.length; i++) {\n      const item = document.createElement('div');\n      item.style.marginBottom = '8px';\n      item.style.display = 'flex';\n      item.style.alignItems = 'center';\n\n      const colorBox = document.createElement('i');\n      colorBox.style.display = 'inline-block';\n      colorBox.style.width = '18px';\n      colorBox.style.height = '18px';\n      colorBox.style.marginRight = '8px';\n      colorBox.style.backgroundColor = markerColor(magnitudes[i] + 0.5);\n      colorBox.style.borderRadius = '50%';\n      item.appendChild(colorBox);\n\n      const label = document.createElement('span');\n      if (magnitudes[i + 1]) {\n        label.textContent = `${magnitudes[i]} - ${magnitudes[i + 1]}`;\n      } else {\n        label.textContent = `${magnitudes[i]}+`;\n      }\n      item.appendChild(label);\n\n      div.appendChild(item);\n    }\n\n    return div;\n  };\n\n  legend.addTo(map);\n}\n\n// ==================== APPLICATION ENTRY POINT ====================\n\n/**\n * Initialize the earthquake visualization map\n * Fetches data and creates the map on page load\n * Auto-locates user if geolocation is available\n */\nasync function initializeMap() {\n  try {\n    const data = await fetchEarthquakeData();\n    const earthquakes = createFeatures(data.features);\n    const tileLayers = createTileLayers();\n\n    createMap(earthquakes, tileLayers);\n    autoLocateUser();\n\n    console.log(`Map initialized with ${data.features.length} earthquakes (Last Hour)`);\n  } catch (error) {\n    console.error('Failed to initialize map:', error);\n    const mapContainer = document.getElementById('map');\n    if (mapContainer) {\n      mapContainer.innerHTML = '<div style=\"padding: 20px; color: red;\">Error loading earthquake map. Please refresh the page.</div>';\n    }\n  }\n}\n\nif (document.readyState === 'loading') {\n  document.addEventListener('DOMContentLoaded', initializeMap);\n} else {\n  initializeMap();\n}\n
+      console.log(`User location: ${lat}, ${lng} (±${accuracy}m)`);
+    },
+    function(error) {
+      console.error('Error getting user location:', error);
+      let errorMessage = 'Unable to get your location.';
+      
+      if (error.code === error.PERMISSION_DENIED) {
+        errorMessage = 'Location permission denied. Please enable location access in your browser settings.';
+      } else if (error.code === error.POSITION_UNAVAILABLE) {
+        errorMessage = 'Location information is unavailable.';
+      } else if (error.code === error.TIMEOUT) {
+        errorMessage = 'Location request timed out.';
+      }
+      
+      alert(errorMessage);
+
+      if (locButton) {
+        locButton.textContent = '📍 My Location';
+        locButton.disabled = false;
+      }
+    },
+    options
+  );
+}
+
+/**
+ * Add user location marker to map with accuracy circle
+ * @param {number} lat - Latitude
+ * @param {number} lng - Longitude
+ * @param {number} accuracy - Accuracy in meters
+ */
+function addUserMarker(lat, lng, accuracy) {
+  if (!globalMap) return;
+
+  if (userMarker) {
+    globalMap.removeLayer(userMarker);
+  }
+  if (accuracyCircle) {
+    globalMap.removeLayer(accuracyCircle);
+  }
+
+  accuracyCircle = L.circle([lat, lng], {
+    radius: accuracy,
+    fillColor: '#4285F4',
+    fillOpacity: 0.1,
+    color: '#4285F4',
+    weight: 2,
+    dashArray: '5, 5'
+  }).addTo(globalMap);
+
+  userMarker = L.circleMarker([lat, lng], {
+    radius: 8,
+    fillColor: '#4285F4',
+    fillOpacity: 1,
+    color: '#fff',
+    weight: 2
+  }).bindPopup(createUserLocationPopup(accuracy))
+    .addTo(globalMap)
+    .openPopup();
+}
+
+/**
+ * Auto-locate user on map initialization
+ */
+function autoLocateUser() {
+  if (!navigator.geolocation) {
+    console.log('Geolocation not supported');
+    return;
+  }
+
+  const options = {
+    enableHighAccuracy: false,
+    timeout: 5000,
+    maximumAge: 0
+  };
+
+  navigator.geolocation.getCurrentPosition(
+    function(position) {
+      const lat = position.coords.latitude;
+      const lng = position.coords.longitude;
+      const accuracy = position.coords.accuracy;
+
+      addUserMarker(lat, lng, accuracy);
+
+      if (globalMap) {
+        globalMap.setView([lat, lng], 10);
+      }
+
+      console.log(`Auto-located user at: ${lat}, ${lng} (±${accuracy}m)`);
+    },
+    function(error) {
+      console.log('Auto-locate failed:', error);
+    },
+    options
+  );
+}
+
+// ==================== TILE LAYER DEFINITIONS ====================
+
+/**
+ * Create tile layers for different map styles
+ * Uses free OpenStreetMap tiles (no API key required, commercial use allowed)
+ */
+function createTileLayers() {
+  const lightmap = L.tileLayer(
+    "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: MAX_ZOOM,
+      id: "osm.light"
+    }
+  );
+
+  const satelliteMap = L.tileLayer(
+    "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+    {
+      attribution: '© USGS',
+      maxZoom: MAX_ZOOM,
+      id: "usgs.imagery"
+    }
+  );
+
+  const topoMap = L.tileLayer(
+    "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+    {
+      attribution: '© <a href="https://opentopomap.org">OpenTopoMap</a>',
+      maxZoom: MAX_ZOOM,
+      id: "otp.topo"
+    }
+  );
+
+  return { lightmap, satelliteMap, topoMap };
+}
+
+// ==================== EARTHQUAKE DATA PROCESSING ====================
+
+/**
+ * Process earthquake GeoJSON features and create map layers
+ * @param {array} earthquakeData - Array of earthquake features from GeoJSON
+ * @returns {L.FeatureGroup} Leaflet feature group with earthquake markers
+ */
+function createFeatures(earthquakeData) {
+  if (!earthquakeData || !Array.isArray(earthquakeData)) {
+    console.error('Invalid earthquake data received');
+    return L.featureGroup([]);
+  }
+
+  const earthquakes = L.geoJSON(earthquakeData, {
+    onEachFeature: function(feature, layer) {
+      if (feature.properties) {
+        const popupContent = createPopupContent(feature.properties);
+        layer.bindPopup(popupContent);
+      }
+    },
+    pointToLayer: function(feature, latlng) {
+      const magnitude = parseFloat(feature.properties?.mag) || 0;
+      
+      return L.circle(latlng, {
+        radius: markerSize(magnitude),
+        fillColor: markerColor(magnitude),
+        fillOpacity: 0.8,
+        color: "#000",
+        weight: 0.5,
+        stroke: true
+      });
+    }
+  });
+
+  return earthquakes;
+}
+
+/**
+ * Fetch earthquake data from USGS API
+ * @returns {Promise<object>} GeoJSON data
+ */
+function fetchEarthquakeData() {
+  return fetch(USGS_DATA_URL)
+    .then(response => {
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      return response.json();
+    })
+    .catch(error => {
+      console.error('Error fetching earthquake data:', error);
+      return { features: [] };
+    });
+}
+
+// ==================== MAP INITIALIZATION ====================
+
+/**
+ * Create and configure the interactive map
+ * @param {L.FeatureGroup} earthquakes - Earthquake feature group
+ * @param {object} tileLayers - Object containing tile layer definitions
+ */
+function createMap(earthquakes, tileLayers) {
+  const baseMaps = {
+    "Street Map": tileLayers.lightmap,
+    "Satellite": tileLayers.satelliteMap,
+    "Topographic": tileLayers.topoMap
+  };
+
+  const overlayMaps = {
+    "Earthquakes": earthquakes
+  };
+
+  const myMap = L.map("map", {
+    center: [20, 0],
+    zoom: 2,
+    layers: [tileLayers.lightmap, earthquakes]
+  });
+
+  globalMap = myMap;
+
+  L.control.layers(baseMaps, overlayMaps, {
+    collapsed: false
+  }).addTo(myMap);
+
+  createLegend(myMap);
+  createGeolocationControl(myMap);
+
+  return myMap;
+}
+
+/**
+ * Create custom geolocation control button
+ * @param {L.Map} map - Leaflet map instance
+ */
+function createGeolocationControl(map) {
+  const control = L.Control.extend({
+    options: {
+      position: 'topleft'
+    },
+    onAdd: function() {
+      const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+      const button = L.DomUtil.create('a', 'leaflet-control-locate', container);
+      button.id = 'locate-btn';
+      button.href = '#';
+      button.title = 'Find my location';
+      button.textContent = '📍 My Location';
+      button.style.padding = '5px 10px';
+      button.style.fontSize = '14px';
+      button.style.textDecoration = 'none';
+      button.style.color = '#333';
+      button.style.backgroundColor = '#fff';
+      button.style.borderBottom = '1px solid #ccc';
+      button.style.cursor = 'pointer';
+      button.style.display = 'block';
+
+      L.DomEvent.on(button, 'click', function(e) {
+        L.DomEvent.preventDefault(e);
+        getUserLocation();
+      });
+
+      return container;
+    }
+  });
+
+  new control().addTo(map);
+}
+
+/**
+ * Create and add a legend to the map showing magnitude scale
+ * @param {L.Map} map - Leaflet map instance
+ */
+function createLegend(map) {
+  const legend = L.control({ position: 'bottomright' });
+
+  legend.onAdd = function() {
+    const div = L.DomUtil.create('div', 'info legend');
+    const magnitudes = [0, 1, 2, 3, 4, 5];
+
+    const title = document.createElement('p');
+    title.style.margin = '0 0 10px 0';
+    title.style.fontWeight = 'bold';
+    title.textContent = 'Magnitude';
+    div.appendChild(title);
+
+    for (let i = 0; i < magnitudes.length; i++) {
+      const item = document.createElement('div');
+      item.style.marginBottom = '8px';
+      item.style.display = 'flex';
+      item.style.alignItems = 'center';
+
+      const colorBox = document.createElement('i');
+      colorBox.style.display = 'inline-block';
+      colorBox.style.width = '18px';
+      colorBox.style.height = '18px';
+      colorBox.style.marginRight = '8px';
+      colorBox.style.backgroundColor = markerColor(magnitudes[i] + 0.5);
+      colorBox.style.borderRadius = '50%';
+      item.appendChild(colorBox);
+
+      const label = document.createElement('span');
+      if (magnitudes[i + 1]) {
+        label.textContent = `${magnitudes[i]} - ${magnitudes[i + 1]}`;
+      } else {
+        label.textContent = `${magnitudes[i]}+`;
+      }
+      item.appendChild(label);
+
+      div.appendChild(item);
+    }
+
+    return div;
+  };
+
+  legend.addTo(map);
+}
+
+// ==================== APPLICATION ENTRY POINT ====================
+
+/**
+ * Initialize the earthquake visualization map
+ * Fetches data and creates the map on page load
+ * Auto-locates user if geolocation is available
+ */
+async function initializeMap() {
+  try {
+    const data = await fetchEarthquakeData();
+    const earthquakes = createFeatures(data.features);
+    const tileLayers = createTileLayers();
+
+    createMap(earthquakes, tileLayers);
+    autoLocateUser();
+
+    console.log(`Map initialized with ${data.features.length} earthquakes (Last Hour)`);
+  } catch (error) {
+    console.error('Failed to initialize map:', error);
+    const mapContainer = document.getElementById('map');
+    if (mapContainer) {
+      mapContainer.innerHTML = '<div style="padding: 20px; color: red;">Error loading earthquake map. Please refresh the page.</div>';
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initializeMap);
+} else {
+  initializeMap();
+}
